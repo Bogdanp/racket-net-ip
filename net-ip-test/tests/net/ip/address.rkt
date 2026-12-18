@@ -420,6 +420,38 @@
       (check-equal? (string->ipv6-address "::") (number->ipv6-address 0))
       (check-equal? (string->ipv6-address "::1") (number->ipv6-address 1)))
 
+    (test-case "parses addresses with an embedded ipv4 tail"
+      (check-true (ip-address=? (make-ip-address "::ffff:127.0.0.1") (make-ip-address "::ffff:7f00:1")))
+      (check-equal? (string->ipv6-address "::ffff:127.0.0.1") (string->ipv6-address "::ffff:7f00:1"))
+      (check-equal? (string->ipv6-address "::1.2.3.4") (string->ipv6-address "::102:304"))
+      (check-equal? (string->ipv6-address "64:ff9b::1.2.3.4") (string->ipv6-address "64:ff9b::102:304"))
+      (check-equal? (string->ipv6-address "::255.255.255.255") (string->ipv6-address "::ffff:ffff"))
+      (check-equal? (string->ipv6-address "0:0:0:0:0:ffff:192.168.0.1") (string->ipv6-address "::ffff:c0a8:1")))
+
+    (test-case "raises contract errors if given a malformed ipv4 tail"
+      (check-exn exn:fail:contract? (lambda () (make-ip-address "::ffff:1.2.3")))
+      (check-exn exn:fail:contract? (lambda () (make-ip-address "::ffff:1.2.3.256")))
+      (check-exn exn:fail:contract? (lambda () (string->ipv6-address "::ffff:1.2.3.4.5")))
+      (check-exn exn:fail:contract? (lambda () (string->ipv6-address "::ffff:1.2..4")))
+      (check-exn exn:fail:contract? (lambda () (string->ipv6-address "::ffff:1.2.3.a")))
+      (check-exn exn:fail:contract? (lambda () (string->ipv6-address "::1.2.3.4:ffff")))
+      (check-exn exn:fail:contract? (lambda () (string->ipv6-address "1.2.3.4::")))
+      (check-exn exn:fail:contract? (lambda () (string->ipv6-address "1.2.3.4::1.2.3.4")))
+      (check-exn exn:fail:contract? (lambda () (string->ipv6-address "1:2:3:4:5:6:7:1.2.3.4"))))
+
+    (test-case "drops zone ids"
+      (check-true (ip-address=? (make-ip-address "fe80::1%en0") (make-ip-address "fe80::1")))
+      (check-equal? (string->ipv6-address "fe80::1%en0") (string->ipv6-address "fe80::1"))
+      (check-equal? (string->ipv6-address "fe80::%1") (string->ipv6-address "fe80::"))
+      (check-equal? (string->ipv6-address "::ffff:127.0.0.1%eth0.1") (string->ipv6-address "::ffff:7f00:1")))
+
+    (test-case "raises contract errors if given malformed fields"
+      (check-exn exn:fail:contract? (lambda () (string->ipv6-address "::zz")))
+      (check-exn exn:fail:contract? (lambda () (string->ipv6-address "::fffff")))
+      (check-exn exn:fail:contract? (lambda () (string->ipv6-address "1:::2")))
+      (check-exn exn:fail:contract? (lambda () (string->ipv6-address "1:2:3:4:5:6:7:")))
+      (check-exn exn:fail:contract? (lambda () (string->ipv6-address "fe80::1 "))))
+
     (test-case "raises contract errors if given invalid addresses"
       (check-exn exn:fail:contract? (lambda () (string->ipv6-address "")))
       (check-exn exn:fail:contract? (lambda () (string->ipv6-address "::::")))

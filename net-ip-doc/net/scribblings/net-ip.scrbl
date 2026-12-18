@@ -250,5 +250,10 @@ These functions are specific to IPv6 addresses.
     (string->ipv6-address "ff:ab:cd::ff")
     (string->ipv6-address "201:db:ee::1")
     (string->ipv6-address "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")
+    (string->ipv6-address "::ffff:127.0.0.1")
+    (string->ipv6-address "fe80::1%en0")
   ]
+
+  @history[#:changed "0.2.2" @elem{Fixed handling of embedded IPv4
+  addresses and zone IDs.}]
 }

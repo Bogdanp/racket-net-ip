@@ -8,9 +8,10 @@
 
 (provide
  (contract-out
-  [make-ip-address (case->
-                    (-> exact-nonnegative-integer? (or/c 4 6) ip-address?)
-                    (-> (or/c string? (bytes-len/c 4) (bytes-len/c 16)) ip-address?))]
+  [make-ip-address
+   (case->
+    (-> exact-nonnegative-integer? (or/c 4 6) ip-address?)
+    (-> (or/c string? (bytes-len/c 4) (bytes-len/c 16)) ip-address?))]
 
   [ip-address? (-> any/c boolean?)]
   [ip-address=? (-> ip-address? ip-address? boolean?)]
@@ -44,16 +45,12 @@
   (match-lambda*
     [(list (and (? exact-nonnegative-integer?) ip) 4)
      (number->ipv4-address ip)]
-
     [(list (and (? exact-nonnegative-integer?) ip) 6)
      (number->ipv6-address ip)]
-
     [(list (and (? ipv4-address-bytes?) ip))
      (bytes->ipv4-address ip)]
-
     [(list (and (? ipv6-address-bytes?) ip))
      (bytes->ipv6-address ip)]
-
     [(list (and (? string?) ip))
      (if (string-contains? ip ":")
          (string->ipv6-address ip)
@@ -68,7 +65,6 @@
               ([f fields]
                [e (in-range (sub1 field-count) -1 -1)])
       (+ v (* f (expt (expt 2 field-size) e)))))
-
   (ip-address value version (* field-count field-size)))
 
 (define (ip-address->fields addr field-count field-size)
@@ -83,11 +79,10 @@
 (struct ip-address (value version size)
   #:transparent
   #:guard
-  (lambda (value version size name)
+  (lambda (value version size _name)
     (unless (and (>= value 0)
                  (<  value (expt 2 size)))
       (raise-argument-error 'ip-address (format "IPv~a addresses must be between 0 and 2^~a-1" version size) value))
-
     (values value version size))
 
   #:methods gen:custom-write
@@ -104,7 +99,6 @@
                              "addresses are not of the same version"
                              "addr-a" addr
                              "addr-b" other))
-
     (fn (ip-address-value addr) (ip-address-value other))))
 
 (define/comparison ip-address=? =)
@@ -147,7 +141,6 @@
 (define (bytes->ipv4-address ip)
   (unless (= (bytes-length ip) 4)
     (raise-argument-error 'bytes->ipv4-address "exactly 4 bytes" ip))
-
   (fields->ip-address ip #:version 4))
 
 (define (number->ipv4-address value)
@@ -157,22 +150,18 @@
   (define octets (map string->number (string-split ip ".")))
   (unless (andmap ipv4-octet? octets)
     (raise-argument-error 'string->ipv4-address "a valid IPv4 address" ip))
-
   (match octets
     [(list o1)          (fields->ip-address (list 0  0  0  o1) #:version 4)]
     [(list o1 o4)       (fields->ip-address (list o1 0  0  o4) #:version 4)]
     [(list o1 o2 o4)    (fields->ip-address (list o1 o2 0  o4) #:version 4)]
     [(list o1 o2 o3 o4) (fields->ip-address (list o1 o2 o3 o4) #:version 4)]
-
     [_ (raise-argument-error 'string->ipv4-address "4 decimal octets separated by dots" ip)]))
 
 (define (ipv4-address->string addr)
   (string-join (map number->string (ip-address->fields addr 4 8)) "."))
 
 (define (ipv4-octet? n)
-  (and n
-       (>= n 0)
-       (<= n 255)))
+  (and n (<= 0 n 255)))
 
 
 ;; IPv6 addresses ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -196,33 +185,56 @@
   (ip-address value 6 128))
 
 (define (string->ipv6-address ip)
-  (match (string-split ip "::" #:trim? #f)
-    [(list (app string->ipv6-fields fields))
+  (define (oops expected)
+    (raise-argument-error 'string->ipv6-address expected ip))
+  (let ([ip (regexp-replace #rx"%.*$" ip "")])
+    (define fields
+      (match (string-split ip "::" #:trim? #f)
+        [(list fields)
+         (string->ipv6-fields fields)]
+        [(list head tail)
+         (define head-fields (string->ipv6-fields head #:ipv4-tail? #f))
+         (define tail-fields (string->ipv6-fields tail))
+         (define field-count (+ (length head-fields) (length tail-fields)))
+         (unless (< field-count 8)
+           (oops "too many fields around :: pattern"))
+         (append head-fields (repeat 0 (- 8 field-count)) tail-fields)]
+        [_
+         (oops "too many :: patterns")]))
+    (unless (andmap values fields)
+      (oops "16-bit hex fields separated by colons, optionally ending in an IPv4 address"))
+    (unless (= (length fields) 8)
+      (oops "8 16-bit fields separated by colons"))
+    (fields->ip-address fields #:version 6)))
 
-     (unless (= (length fields) 8)
-       (raise-argument-error 'string->ipv6-adress "8 16-bit fields separated by colons" ip))
-
-     (fields->ip-address fields #:version 6)]
-
-    [(list (app string->ipv6-fields front)
-           (app string->ipv6-fields back))
-
-     (define field-count (+ (length front) (length back)))
-
-     (unless (< field-count 8)
-       (raise-argument-error 'string->ipv6-address "too many fields around :: pattern" ip))
-
-     (define fields (append front (repeat 0 (- 8 field-count)) back))
-
-     (fields->ip-address fields #:version 6)]
-
-    [_ (raise-argument-error 'string->ipv6-adress "too many :: patterns" ip)]))
-
-(define (string->ipv6-fields ip)
-  (map string->ipv6-field (string-split ip ":" #:trim? #f)))
+(define (string->ipv6-fields s #:ipv4-tail? [ipv4-tail? #t])
+  (define fields
+    (string-split s ":" #:trim? #f))
+  (cond
+    [(and ipv4-tail? (regexp-match? #rx"\\." s))
+     (match-define (list head-strings ... tail-string) ;; noqa
+       fields)
+     (append
+      (map string->ipv6-field head-strings)
+      (ipv4-string->ipv6-fields tail-string))]
+    [else
+     (map string->ipv6-field fields)]))
 
 (define (string->ipv6-field f)
-  (or (string->number f 16) 0))
+  (and (regexp-match? #px"^[[:xdigit:]]{1,4}$" f)
+       (string->number f 16)))
+
+(define (ipv4-string->ipv6-fields s)
+  (match (regexp-match #px"^(\\d{1,3})[.](\\d{1,3})[.](\\d{1,3})[.](\\d{1,3})$" s)
+    [(list _
+           (app string->number (? ipv4-octet? o1))
+           (app string->number (? ipv4-octet? o2))
+           (app string->number (? ipv4-octet? o3))
+           (app string->number (? ipv4-octet? o4)))
+     (list (+ (* o1 256) o2)
+           (+ (* o3 256) o4))]
+    [_
+     (list #f)]))
 
 (define (ipv6-address->string addr)
   (string-join (map number->ipv6-field (ip-address->fields addr 8 16)) ":"))
