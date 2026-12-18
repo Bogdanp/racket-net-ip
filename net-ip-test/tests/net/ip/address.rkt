@@ -241,6 +241,10 @@
     (test-case "raises contract errors if given invalid addresses"
       (check-exn exn:fail:contract? (lambda () (string->ipv4-address "")))
       (check-exn exn:fail:contract? (lambda () (string->ipv4-address "127.0.0.xx")))
+      (for ([ip (in-list '("1.2.3.#xA" "1.2.3.#b1" "1.2.3.1e1" "1.2.3.+4" "1.2.3.-0" "1.2.3.4/1"
+                           "1.2.3.4.0" "1.2.3. 4" "1.2.3.4\n" "1.#e1.5"))])
+        (check-exn exn:fail:contract? (lambda () (string->ipv4-address ip)) ip)
+        (check-exn exn:fail:contract? (lambda () (make-ip-address ip)) ip))
       (check-exn exn:fail:contract? (lambda () (string->ipv4-address "256.256.256.256")))
       (check-exn exn:fail:contract? (lambda () (string->ipv4-address "255.255.255.255.255")))))))
 

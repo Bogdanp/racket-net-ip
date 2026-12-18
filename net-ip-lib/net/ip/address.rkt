@@ -147,7 +147,7 @@
   (ip-address value 4 32))
 
 (define (string->ipv4-address ip)
-  (define octets (map string->number (string-split ip ".")))
+  (define octets (map string->ipv4-octet (string-split ip ".")))
   (unless (andmap ipv4-octet? octets)
     (raise-argument-error 'string->ipv4-address "a valid IPv4 address" ip))
   (match octets
@@ -159,6 +159,10 @@
 
 (define (ipv4-address->string addr)
   (string-join (map number->string (ip-address->fields addr 4 8)) "."))
+
+(define (string->ipv4-octet s)
+  (and (regexp-match? #px"^[0-9]+$" s)
+       (string->number s)))
 
 (define (ipv4-octet? n)
   (and n (<= 0 n 255)))
